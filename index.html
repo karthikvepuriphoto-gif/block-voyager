@@ -97,7 +97,7 @@ body.touch #modeDesk{display:none}
 .quiz button.ans{background:var(--soft);border-radius:14px;padding:12px 22px;font-size:22px;font-weight:700;min-width:64px}
 .quiz button.ans.ok{background:#7ee0a1}
 .quiz button.ans.no{background:#ffb3a6}
-#start{display:flex;background:linear-gradient(180deg,rgba(10,20,60,.35),rgba(10,14,40,.75))}
+#start{background:linear-gradient(180deg,rgba(10,20,60,.35),rgba(10,14,40,.75))}
 #start .card{text-align:left}
 .logo{font-size:46px;font-weight:700;line-height:1;margin:0;color:var(--ink)}
 .logo span{color:var(--coral)}
@@ -125,7 +125,8 @@ body.touch #modeDesk{display:none}
     <p class="logo">Block <span>Voyager</span></p>
     <p class="tag">Build on your island. Fly to planets. Mine shapes and coins. Learn real space facts!</p>
     <p class="keys" id="howShort">Loading the game…</p>
-    <div class="row"><button class="btn warm" id="play" disabled>Loading…</button><button class="btn alt" id="howBtn">How to play</button></div>
+    <div class="row"><button class="btn warm" id="play" disabled>Loading…</button><button class="btn alt" id="howBtn">How to play</button><button class="btn alt" id="fresh" hidden>Start fresh</button></div>
+    <p class="keys" id="startMsg" aria-live="polite"></p>
   </div>
 </div>
 
@@ -469,7 +470,8 @@ let inv={},order=[],sel=null,coins=0,collected=new Set(),stars=new Set(),visited
 let home=null,world=null,mode='mine',playing=false,paused=false;
 const pl={p:new T.Vector3(),vy:0,yaw:0,pitch:0,ground:false,fly:false,step:0};
 function load(){try{return JSON.parse(localStorage.getItem(SAVE)||'null')}catch(e){return null}}
-function save(){if(!home)return;try{localStorage.setItem(SAVE,JSON.stringify({v:1,e:[...home.edits],s:[...home.shapes].map(([i,s])=>[i,s.t,s.c,s.rot||0]),inv,order,sel,coins,col:[...collected],st:[...stars],vis:[...visited],mu:muted}));dirtySave=false}catch(e){}}
+let wipe=false;
+function save(){if(!home||wipe)return;try{localStorage.setItem(SAVE,JSON.stringify({v:1,e:[...home.edits],s:[...home.shapes].map(([i,s])=>[i,s.t,s.c,s.rot||0]),inv,order,sel,coins,col:[...collected],st:[...stars],vis:[...visited],mu:muted}));dirtySave=false}catch(e){}}
 const itemName=k=>{const p=k.split(':');return p[0]==='b'?BL[+p[1]].n:COLORS[+p[2]][0]+' '+SHP[p[1]].n.toLowerCase()};
 function give(k,n=1){if(!(k in inv)||inv[k]<=0){inv[k]=0;if(!order.includes(k))order.push(k)}inv[k]+=n;if(!sel||!inv[sel])sel=k;dirtySave=true;renderBar()}
 function take(k,n=1){inv[k]=(inv[k]||0)-n;if(inv[k]<=0){inv[k]=0;if(sel===k){const nx=order.find(o=>inv[o]>0);sel=nx||null}}dirtySave=true;renderBar()}
@@ -744,7 +746,8 @@ const sv=load();
 if(sv&&sv.v===1){try{
  for(const [i,v] of sv.e){if(v===SHAPE)continue;home.cells[i]=v;home.edits.set(i,v)}
  for(const [i,t,c,rot] of sv.s){if(!SHP[t])continue;home.cells[i]=SHAPE;home.shapes.set(i,{t,c,rot});home.edits.set(i,SHAPE)}
- inv=sv.inv||{};order=(sv.order||[]).filter(k=>k in inv);sel=sv.sel;coins=sv.coins||0;collected=new Set(sv.col||[]);stars=new Set(sv.st||[]);visited=new Set(sv.vis||['home']);muted=!!sv.mu;
+ const okKey=k=>{const q=String(k).split(':');return q[0]==='b'?!!BL[+q[1]]&&+q[1]!==WATER:q[0]==='s'&&!!SHP[q[1]]&&!!COLORS[+q[2]]};
+ inv={};for(const k in (sv.inv||{}))if(okKey(k)&&sv.inv[k]>0)inv[k]=sv.inv[k]|0;order=(sv.order||[]).filter(k=>k in inv);for(const k in inv)if(!order.includes(k))order.push(k);if(!(sv.sel in inv))sv.sel=order[0]||null;sel=sv.sel;coins=sv.coins||0;collected=new Set(sv.col||[]);stars=new Set(sv.st||[]);visited=new Set(sv.vis||['home']);muted=!!sv.mu;
 }catch(e){inv={};order=[]}}
 if(!order.length){give('b:'+PLANKS,40);give('b:'+GLASS,16);give('b:'+STONE,20);give('b:'+LAMP,4);sel='b:'+PLANKS}
 $('#muteBtn').classList.toggle('on',!muted);
@@ -752,8 +755,12 @@ enterWorld(home);setMode('mine');renderBar();
 requestAnimationFrame(frame);
 $('#howShort').innerHTML=touchMode?'Walk with the stick, drag to look, tap blocks to mine. Switch to <b>Building</b> to build.':'<b>WASD</b> to walk, <b>mouse</b> to look, <b>left click</b> to mine, <b>right click</b> to build, <b>Space</b> to jump.';
 const pb=$('#play');pb.disabled=false;pb.textContent=sv?'Keep playing':'Play';
-pb.onclick=()=>{$('#start').classList.remove('show');playing=true;paused=false;pl.yaw=home.spawn.yaw;try{snd('click')}catch(e){}
- if(!sv)setTimeout(()=>toast('Tip: the rocket takes you to planets. Grab the gold coins!'),600)};
+pb.onclick=()=>{const st=$('#start');st.classList.remove('show');st.style.display='none';playing=true;paused=false;
+ try{pl.yaw=home.spawn.yaw;closeModal();resize();snd('click');if(!sv)setTimeout(()=>toast('Tip: the rocket takes you to planets. Grab the gold coins!'),600)}
+ catch(e){st.style.display='';st.classList.add('show');playing=false;$('#startMsg').textContent='Sorry, the game could not start: '+e.message+'. Try Start fresh.'}};
+if(sv){const fb=$('#fresh');fb.hidden=false;let armed=false;
+ fb.onclick=()=>{if(!armed){armed=true;fb.textContent='Tap again to erase the saved island';return}
+  wipe=true;try{localStorage.removeItem(SAVE)}catch(e){}try{location.reload()}catch(e){$('#startMsg').textContent='Saved game erased. Close and reopen the game to start fresh.'}}}
 addEventListener('pagehide',save);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)save()});
 window.bvReady=true;
